@@ -1,0 +1,70 @@
+#!/bin/sh
+# =============================================================================
+# appbox-installed-callback — tell Appbox this instance has finished installing
+# (POSIX sh version, for images without bash, e.g. Alpine/BusyBox)
+# =============================================================================
+#
+# POSTs to https://api.cylo.net/v1/apps/installed/${INSTANCE_ID}. Run it in the
+# BACKGROUND (or from an s6 longrun), never in front of `exec` or in cont-init.
+#
+# Usage: appbox-installed-callback [json_body]
+#
+# Network errors, 408, 429 and 5xx are retried with backoff (5s doubling to a
+# 60s cap). Every other status is final: the API accepts one installed
+# callback per install or update and rejects the rest (401 once the token has
+# been used or cleared), so the helper logs the status once and exits 1.
+#
+# Environment: INSTANCE_ID (may carry ?callback_token=), CALLBACK_TOKEN (sent
+# as X-Cylo-Callback-Token), SKIP_APPBOX_CALLBACK=1, APPBOX_CALLBACK_BASE and
+# APPBOX_CALLBACK_RETRY_DELAY (tests). Logs only the numeric instance ID.
+set +x
+set -u
+
+if [ "${SKIP_APPBOX_CALLBACK:-0}" = "1" ]; then
+    echo "[appbox-callback] skipped because SKIP_APPBOX_CALLBACK=1"
+    exit 0
+fi
+if [ -z "${INSTANCE_ID:-}" ]; then
+    echo "[appbox-callback] INSTANCE_ID is not set; nothing to send" >&2
+    exit 0
+fi
+
+body="${1:-}"
+callback_url="${APPBOX_CALLBACK_BASE:-https://api.cylo.net}/v1/apps/installed/${INSTANCE_ID}"
+instance_label="${INSTANCE_ID%%\?*}"
+retry_delay="${APPBOX_CALLBACK_RETRY_DELAY:-5}"
+
+send() {
+    set -- -sS -o /dev/null -w '%{http_code}' --connect-timeout 10 --max-time 30 \
+        -H "Accept: application/json" -H "Content-Type: application/json" -X POST
+    if [ -n "${CALLBACK_TOKEN:-}" ]; then
+        set -- "$@" -H "X-Cylo-Callback-Token: ${CALLBACK_TOKEN}"
+    fi
+    if [ -n "${body}" ]; then
+        set -- "$@" --data "${body}"
+    fi
+    curl "$@" "${callback_url}" 2>/dev/null
+}
+
+while true; do
+    status=$(send) || status=000
+
+    case "${status}" in
+        2??)
+            echo "[appbox-callback] instance ${instance_label}: installed callback accepted (HTTP ${status})"
+            exit 0
+            ;;
+        000 | 408 | 429 | 5??)
+            echo "[appbox-callback] instance ${instance_label}: installed callback got HTTP ${status}, retrying in ${retry_delay}s" >&2
+            sleep "${retry_delay}"
+            if [ "${retry_delay}" -lt 60 ]; then
+                retry_delay=$((retry_delay * 2))
+                [ "${retry_delay}" -gt 60 ] && retry_delay=60
+            fi
+            ;;
+        *)
+            echo "[appbox-callback] instance ${instance_label}: installed callback rejected with HTTP ${status}, not retrying" >&2
+            exit 1
+            ;;
+    esac
+done
