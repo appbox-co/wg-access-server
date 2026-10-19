@@ -33,6 +33,12 @@ body="${1:-}"
 callback_url="${APPBOX_CALLBACK_BASE:-https://api.cylo.net}/v1/apps/installed/${INSTANCE_ID}"
 instance_label="${INSTANCE_ID%%\?*}"
 retry_delay="${APPBOX_CALLBACK_RETRY_DELAY:-5}"
+case "${retry_delay}" in
+    '' | *[!0-9]* | 0*) retry_delay=5 ;;
+esac
+if [ "${retry_delay}" -gt 60 ]; then
+    retry_delay=60
+fi
 
 send() {
     set -- -sS -o /dev/null -w '%{http_code}' --connect-timeout 10 --max-time 30 \
@@ -57,9 +63,9 @@ while true; do
         000 | 408 | 429 | 5??)
             echo "[appbox-callback] instance ${instance_label}: installed callback got HTTP ${status}, retrying in ${retry_delay}s" >&2
             sleep "${retry_delay}"
-            if [ "${retry_delay}" -lt 60 ]; then
-                retry_delay=$((retry_delay * 2))
-                [ "${retry_delay}" -gt 60 ] && retry_delay=60
+            retry_delay=$((retry_delay * 2))
+            if [ "${retry_delay}" -gt 60 ]; then
+                retry_delay=60
             fi
             ;;
         *)

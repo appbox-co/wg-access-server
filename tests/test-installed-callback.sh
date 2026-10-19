@@ -142,6 +142,18 @@ else
 fi
 stop_mock
 
+# An invalid APPBOX_CALLBACK_RETRY_DELAY falls back to the 5s default.
+start_mock 503,200
+run_limited 20 env INSTANCE_ID="${token_id}" APPBOX_CALLBACK_BASE="http://127.0.0.1:${port}" \
+    APPBOX_CALLBACK_RETRY_DELAY='1;x' "${helper}" >"${work}/output" 2>&1
+rc=$?
+if [[ "${rc}" == 0 ]] && grep -q 'retrying in 5s' "${work}/output" && [[ "$(request_count)" == 2 ]]; then
+    pass "helper ignores an invalid retry delay"
+else
+    fail "helper invalid retry delay exit=${rc} requests=$(request_count)"
+fi
+stop_mock
+
 # Token header, query string and optional body reach the API.
 start_mock 200
 run_limited 20 env INSTANCE_ID="${token_id}" CALLBACK_TOKEN="${header_token}" \
@@ -211,6 +223,20 @@ run_sandboxed_entrypoint() {
         pass "${label}: app started after $((app_at - started_at))s, requests=${requests}"
     else
         fail "${label}: app_started=${app_at} start=${started_at} pending=$([[ -f "${work}/callback_pending" ]] && echo yes || echo no) requests=${requests}/${want_requests} token_logged=${leaked}"
+    fi
+}
+
+# On first boot the pending flag must be set before the configured marker, so
+# a crash between the two cannot lose the callback.
+#   flag_order_check <pending flag touch regex> <configured marker touch regex>
+flag_order_check() {
+    local pending marker
+    pending=$(grep -nE "$1" "${entrypoint}" | head -1 | cut -d: -f1)
+    marker=$(grep -nE "$2" "${entrypoint}" | head -1 | cut -d: -f1)
+    if [[ -n "${pending}" && -n "${marker}" && "${pending}" -lt "${marker}" ]]; then
+        pass "first boot marks the callback pending before the configured marker"
+    else
+        fail "first boot: pending flag line=${pending:-none}, configured marker line=${marker:-none}"
     fi
 }
 
