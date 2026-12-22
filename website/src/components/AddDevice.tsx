@@ -55,15 +55,21 @@ export class AddDevice extends React.Component<Props> {
       this.props.onAdd();
 
       const info = AppState.info!;
+      // The server only carries IPv4, so a full tunnel must also take IPv6 and drop it. Without ::/0 a
+      // dual-stack client sends IPv6 outside the VPN. The server never routes the IPv6 address. It is there
+      // so that clients prefer IPv4 instead of waiting for IPv6 connections to time out. It must stay in
+      // fd00::/8: with a public address, clients would prefer IPv6 again.
+      const blockIPv6 = info.allowedIps.split(/,\s*/).includes('0.0.0.0/0');
       const configFile = codeBlock`
         [Interface]
         PrivateKey = ${privateKey}
-        Address = ${device.address}
+        ${blockIPv6 && '# If IPv6 is turned off on this device, delete ", fd6c:2b1e:97a4::2/128" and ", ::/0" below'}
+        Address = ${device.address}${blockIPv6 ? ', fd6c:2b1e:97a4::2/128' : ''}
         ${info.dnsEnabled && `DNS = ${info.dnsAddress}`}
 
         [Peer]
         PublicKey = ${info.publicKey}
-        AllowedIPs = ${info.allowedIps}
+        AllowedIPs = ${info.allowedIps}${blockIPv6 ? ', ::/0' : ''}
         Endpoint = ${`${info.host?.value || window.location.hostname}:${info.port || '51820'}`}
       `;
 
