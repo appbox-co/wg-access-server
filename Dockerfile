@@ -1,5 +1,7 @@
 ### Build stage for the website frontend
 FROM node:10 as website
+# node:10 is based on Debian stretch, which has moved to the Debian archive
+RUN echo "deb http://archive.debian.org/debian stretch main" > /etc/apt/sources.list
 RUN apt-get update
 RUN apt-get install -y protobuf-compiler libprotobuf-dev
 WORKDIR /code
