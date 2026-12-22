@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- Clients with IPv6 no longer send IPv6 traffic outside the VPN. When AllowedIPs includes
+  "0.0.0.0/0", new connection files also get "::/0" and an IPv6 address, and the server
+  drops the IPv6 traffic.
+  Existing connection files don't change. Create a new device to get a new file, or edit the
+  old file: add ", fd6c:2b1e:97a4::2/128" to the Address line and ", ::/0" to the AllowedIPs line.
+
 ## [v0.4.6]
 
 - The docker compose file now works without a config file (it's optional)
