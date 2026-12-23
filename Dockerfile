@@ -39,11 +39,7 @@ FROM alpine:3.10
 ADD scripts /scripts
 RUN apk add iptables
 RUN apk add wireguard-tools
-RUN apk add curl && chmod -R +x /scripts
-# Sends the Appbox installed callback in the background (POSIX sh, no bash
-# needed); it stops after a rejection instead of blocking the entrypoint.
-COPY scripts/appbox-installed-callback /usr/local/bin/appbox-installed-callback
-RUN chmod 755 /usr/local/bin/appbox-installed-callback
+RUN apk add curl bash && chmod -R +x /scripts
 ENV WG_CONFIG="/config/config.yaml"
 ENV WG_STORAGE="sqlite3:///data/db.sqlite3"
 COPY --from=server /code/wg-access-server /usr/local/bin/wg-access-server

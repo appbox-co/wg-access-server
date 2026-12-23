@@ -1,13 +1,12 @@
 #!/usr/bin/env bash
 # Tests for the Appbox installed callback, run against a local mock API (needs
 # bash, curl and python3; no Docker):
-#   - scripts/appbox-installed-callback (POSIX sh) retries network errors, 408,
+#   - scripts/appbox-installed-callback retries network errors, 408,
 #     429 and 5xx, stops after one try on any other status, sends
 #     CALLBACK_TOKEN in X-Cylo-Callback-Token, passes an optional JSON body and
 #     never logs the callback token carried in INSTANCE_ID;
 #   - scripts/entrypoint.sh execs wg-access-server straight away even when the
-#     API rejects the callback, sends the callback once per start in the
-#     background and clears the pending flag.
+#     API is failing, and sends the callback once per start in the background.
 #
 # Usage: tests/test-installed-callback.sh
 set -u
@@ -178,8 +177,8 @@ stop_mock
 
 # Start a sandboxed entrypoint with a fake app as CMD that records when it
 # started, wait for the background callback to finish, then check that the app
-# started within 2s, the expected number of POSTs arrived, the pending flag
-# (${work}/callback_pending) is gone and no token was logged.
+# started within 2s, the expected number of POSTs arrived and no token was
+# logged.
 #   run_sandboxed_entrypoint <sandbox> <label> <want_requests> [VAR=value...]
 run_sandboxed_entrypoint() {
     local sandbox=$1 label=$2 want_requests=$3
@@ -207,7 +206,7 @@ run_sandboxed_entrypoint() {
 
     # The background sender outlives the fake app; wait for it to finish.
     waited=0
-    while [[ -f "${work}/callback_pending" && "${waited}" -lt 20 ]]; do
+    while ! grep -qE 'accepted|rejected|skipped' "${work}/output" && [[ "${waited}" -lt 20 ]]; do
         sleep 1
         waited=$((waited + 1))
     done
@@ -217,11 +216,11 @@ run_sandboxed_entrypoint() {
     local requests leaked
     requests=$(request_count)
     leaked=$(token_logged)
-    if [[ "${app_at}" -gt 0 && $((app_at - started_at)) -le 2 && ! -f "${work}/callback_pending" \
+    if [[ "${app_at}" -gt 0 && $((app_at - started_at)) -le 2 \
         && "${requests}" == "${want_requests}" && "${leaked}" == 0 ]]; then
         pass "${label}: app started after $((app_at - started_at))s, requests=${requests}"
     else
-        fail "${label}: app_started=${app_at} start=${started_at} pending=$([[ -f "${work}/callback_pending" ]] && echo yes || echo no) requests=${requests}/${want_requests} token_logged=${leaked}"
+        fail "${label}: app_started=${app_at} start=${started_at} requests=${requests}/${want_requests} token_logged=${leaked}"
     fi
 }
 
@@ -242,8 +241,7 @@ entrypoint_case() {
         -e "s|/dev/net|${work}/dev/net|g" \
         -e 's|^    mknod |    : mknod |' \
         -e "s|/run/wireguard/wg0.sock|${work}/wg0.sock|" \
-        -e "s|^CALLBACK_PENDING_FLAG=.*|CALLBACK_PENDING_FLAG=\"${work}/callback_pending\"|" \
-        -e "s|^CALLBACK_HELPER=.*|CALLBACK_HELPER=\"${helper}\"|" \
+        -e "s|^/scripts/appbox-installed-callback|\"${helper}\"|" \
         "${entrypoint}" >"${sandbox}"
     run_sandboxed_entrypoint "${sandbox}" "entrypoint codes=${codes}" "${want_requests}" \
         PATH="${work}/bin:${PATH}" "$@"
@@ -256,7 +254,8 @@ entrypoint_case() {
 entrypoint_case 200 1
 entrypoint_case 401 1
 entrypoint_case 403 1
-entrypoint_case 503,200 2
+# Retries for 7s, so an entrypoint that waits for the callback fails here.
+entrypoint_case 503,503,503,200 4
 entrypoint_case 200 0 SKIP_APPBOX_CALLBACK=1
 
 if grep -q 'apps/installed' "${entrypoint}"; then
