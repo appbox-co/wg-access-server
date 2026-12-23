@@ -36,11 +36,14 @@ RUN go build -o wg-access-server
 
 ### Server
 FROM alpine:3.10
+ADD scripts /scripts
 RUN apk add iptables
 RUN apk add wireguard-tools
-RUN apk add curl
-ENV WG_CONFIG="/config.yaml"
+RUN apk add curl bash && chmod -R +x /scripts
+ENV WG_CONFIG="/config/config.yaml"
 ENV WG_STORAGE="sqlite3:///data/db.sqlite3"
 COPY --from=server /code/wg-access-server /usr/local/bin/wg-access-server
 COPY --from=website /code/build /website/build
+EXPOSE 8000
+ENTRYPOINT [ "/scripts/entrypoint.sh" ]
 CMD ["wg-access-server", "serve"]
