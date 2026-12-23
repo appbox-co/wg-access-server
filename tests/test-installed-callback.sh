@@ -174,7 +174,6 @@ else
 fi
 stop_mock
 
-
 # --- entrypoint ----------------------------------------------------------------
 
 # Start a sandboxed entrypoint with a fake app as CMD that records when it
@@ -223,20 +222,6 @@ run_sandboxed_entrypoint() {
         pass "${label}: app started after $((app_at - started_at))s, requests=${requests}"
     else
         fail "${label}: app_started=${app_at} start=${started_at} pending=$([[ -f "${work}/callback_pending" ]] && echo yes || echo no) requests=${requests}/${want_requests} token_logged=${leaked}"
-    fi
-}
-
-# On first boot the pending flag must be set before the configured marker, so
-# a crash between the two cannot lose the callback.
-#   flag_order_check <pending flag touch regex> <configured marker touch regex>
-flag_order_check() {
-    local pending marker
-    pending=$(grep -nE "$1" "${entrypoint}" | head -1 | cut -d: -f1)
-    marker=$(grep -nE "$2" "${entrypoint}" | head -1 | cut -d: -f1)
-    if [[ -n "${pending}" && -n "${marker}" && "${pending}" -lt "${marker}" ]]; then
-        pass "first boot marks the callback pending before the configured marker"
-    else
-        fail "first boot: pending flag line=${pending:-none}, configured marker line=${marker:-none}"
     fi
 }
 
